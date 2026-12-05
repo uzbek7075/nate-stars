@@ -31,7 +31,8 @@ let catalog = {
   paynetFeePct: 3,
   paynetTtlMinutes: 10,
   paynetMinCashUzs: 5000,
-  paynetTarget: ''
+  paynetTarget: '',
+  reviewsChatLink: 'https://t.me/revbugslllx'
 };
 
 let starsAmount = 100;
@@ -935,14 +936,22 @@ function closeCheckout() {
   pendingOrder = null;
 }
 
-function openSupportChat() {
+function openTelegramExternalLink(url) {
   Helpers.haptic('light');
-  const url = 'https://t.me/Bugslllx';
-  if (tg && typeof tg.openTelegramLink === 'function') {
+  if (tg && typeof tg.openTelegramLink === 'function' && /^https:\/\/t\.me\//i.test(url)) {
     tg.openTelegramLink(url);
   } else {
     window.open(url, '_blank', 'noopener');
   }
+}
+
+function openSupportChat() {
+  openTelegramExternalLink('https://t.me/Bugslllx');
+}
+
+function openReviewsGroup() {
+  const url = (catalog.reviewsChatLink || 'https://t.me/revbugslllx').trim() || 'https://t.me/revbugslllx';
+  openTelegramExternalLink(url);
 }
 
 function openFaqModal() {
@@ -1540,6 +1549,9 @@ async function loadAdminInfo() {
     // База для рассылки
     renderBroadcastAudience(broadcastStats);
 
+    // Лента отзывов
+    renderAdminReviewsSettings(settings);
+
     // Поля настроек
     const sStar = document.getElementById('settingStarPrice');
     const sPrem3 = document.getElementById('settingPrem3');
@@ -2091,6 +2103,11 @@ async function saveAdminSettings() {
   const paynetMinCashUzs = document.getElementById('settingPaynetMinCashUzs')?.value;
   const paynetTarget = document.getElementById('settingPaynetTarget')?.value;
   const paynetCards = document.getElementById('settingPaynetCards')?.value;
+  const reviewsEnabled = document.getElementById('settingReviewsEnabled')?.value === 'true';
+  const reviewsCounter = document.getElementById('settingReviewsCounter')?.value;
+  const reviewsChatId = document.getElementById('settingReviewsChatId')?.value;
+  const reviewsTopicId = document.getElementById('settingReviewsTopicId')?.value;
+  const reviewsChatLink = document.getElementById('settingReviewsChatLink')?.value;
 
   try {
     const res = await API.updateAdminSettings({
@@ -2123,7 +2140,12 @@ async function saveAdminSettings() {
       paynetTtlMinutes,
       paynetMinCashUzs,
       paynetTarget,
-      paynetCards
+      paynetCards,
+      reviewsEnabled,
+      reviewsCounter,
+      reviewsChatId,
+      reviewsTopicId,
+      reviewsChatLink
     });
 
     Helpers.haptic('success');
@@ -2144,6 +2166,86 @@ async function saveAdminSettings() {
       fBtn.disabled = false;
       fBtn.innerHTML = '<span>Сохранить настройки Fragment</span>';
     }
+  }
+}
+
+function updateReviewsCounterHint() {
+  const input = document.getElementById('settingReviewsCounter');
+  const hint = document.getElementById('reviewsCounterHint');
+  if (!hint) return;
+  const cur = Math.max(0, parseInt(input?.value || '0', 10) || 0);
+  hint.textContent = `Следующий выполненный заказ выйдет под номером #${cur + 1}`;
+}
+
+function renderAdminReviewsSettings(settings = {}) {
+  const rEnabled = document.getElementById('settingReviewsEnabled');
+  const rCounter = document.getElementById('settingReviewsCounter');
+  const rChatId = document.getElementById('settingReviewsChatId');
+  const rTopicId = document.getElementById('settingReviewsTopicId');
+  const rLink = document.getElementById('settingReviewsChatLink');
+  const rBadge = document.getElementById('reviewsStatusBadge');
+
+  const isEnabled = settings.reviews_enabled !== 'false';
+  const hasChat = Boolean(String(settings.reviews_chat_id || '').trim());
+
+  if (rEnabled) rEnabled.value = isEnabled ? 'true' : 'false';
+  if (rCounter) rCounter.value = settings.reviews_counter ?? '0';
+  if (rChatId) rChatId.value = settings.reviews_chat_id || '';
+  if (rTopicId) rTopicId.value = settings.reviews_topic_id || '';
+  if (rLink) rLink.value = settings.reviews_chat_link || 'https://t.me/revbugslllx';
+
+  if (rBadge) {
+    if (isEnabled && hasChat) {
+      rBadge.textContent = 'Активна';
+      rBadge.className = 'status-badge-clean confirmed';
+    } else if (!isEnabled) {
+      rBadge.textContent = 'Выкл';
+      rBadge.className = 'status-badge-clean pending';
+    } else {
+      rBadge.textContent = 'Укажите группу';
+      rBadge.className = 'status-badge-clean pending';
+    }
+  }
+  updateReviewsCounterHint();
+}
+
+async function sendReviewsTest() {
+  const btn = document.getElementById('reviewsTestBtn');
+  const box = document.getElementById('reviewsTestResultBox');
+  const chatId = document.getElementById('settingReviewsChatId')?.value?.trim() || '';
+  const topicId = document.getElementById('settingReviewsTopicId')?.value?.trim() || '';
+  const counter = document.getElementById('settingReviewsCounter')?.value;
+
+  if (!chatId) {
+    Helpers.showToast('Укажите ID группы / @username или введите /setreviews в группе');
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  if (box) {
+    box.style.display = 'none';
+    box.textContent = '';
+  }
+
+  try {
+    const res = await API.testReviewsFeed({ chatId, topicId, counter });
+    Helpers.haptic('success');
+    Helpers.showToast(`Тест отправлен (#${res.nextSeq})`);
+    if (box) {
+      box.style.display = 'block';
+      box.style.color = 'var(--ok)';
+      box.textContent = `✅ Тестовый пост (#${res.nextSeq}) успешно отправлен в ${res.chatId}.`;
+    }
+  } catch (err) {
+    Helpers.haptic('error');
+    Helpers.showToast(err.message || 'Ошибка отправки теста');
+    if (box) {
+      box.style.display = 'block';
+      box.style.color = 'var(--error)';
+      box.textContent = '❌ ' + (err.message || 'Не удалось отправить в группу');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 

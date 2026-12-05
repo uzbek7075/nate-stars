@@ -98,6 +98,8 @@ async function initDatabase() {
       ton_spent REAL DEFAULT 0,
       ton_memo TEXT DEFAULT '',
       tx_hash TEXT DEFAULT '',
+      review_seq INTEGER DEFAULT 0,
+      review_posted_at TEXT DEFAULT '',
       created_at TEXT DEFAULT (datetime('now')),
       updated_at TEXT DEFAULT (datetime('now'))
     )
@@ -135,6 +137,12 @@ async function initDatabase() {
     }
     if (!orderCols.includes('tx_hash')) {
       db.run("ALTER TABLE orders ADD COLUMN tx_hash TEXT DEFAULT ''");
+    }
+    if (!orderCols.includes('review_seq')) {
+      db.run("ALTER TABLE orders ADD COLUMN review_seq INTEGER DEFAULT 0");
+    }
+    if (!orderCols.includes('review_posted_at')) {
+      db.run("ALTER TABLE orders ADD COLUMN review_posted_at TEXT DEFAULT ''");
     }
   } catch (e) {
     console.warn('Миграция orders:', e.message);
@@ -231,7 +239,12 @@ async function initDatabase() {
     'paynet_ttl_minutes': '10',
     'paynet_min_cash_uzs': '5000',
     'paynet_target': '',
-    'paynet_cards': ''
+    'paynet_cards': '',
+    'reviews_enabled': 'true',
+    'reviews_chat_id': '',
+    'reviews_topic_id': '',
+    'reviews_chat_link': 'https://t.me/revbugslllx',
+    'reviews_counter': '0'
   };
 
   for (const [key, val] of Object.entries(defaultSettings)) {
@@ -516,6 +529,55 @@ const dao = {
           updated_at = ?
       WHERE id = ?
     `, [Number(costUzs || 0), Number(costUzs || 0), Number(tonSpent || 0), Number(tonSpent || 0), String(txHash || ''), String(txHash || ''), nowIso, id]);
+  },
+
+  claimOrderReviewPost(orderId) {
+    const order = this.getOrder(orderId);
+    if (!order || Number(order.review_seq || 0) > 0) return null;
+
+    const settings = this.getAllSettings();
+    if (settings.reviews_enabled === 'false') return null;
+
+    const chatId = String(settings.reviews_chat_id || '').trim();
+    if (!chatId) return null;
+
+    const prevCounter = Math.max(0, parseInt(settings.reviews_counter || '0', 10) || 0);
+    const nextSeq = prevCounter + 1;
+    const nowIso = new Date().toISOString();
+
+    db.run(`
+      INSERT INTO settings (key, value) VALUES ('reviews_counter', ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value
+    `, [String(nextSeq)]);
+    db.run(`
+      UPDATE orders SET review_seq = ?, review_posted_at = ?, updated_at = ? WHERE id = ?
+    `, [nextSeq, nowIso, nowIso, orderId]);
+    saveDb();
+
+    return {
+      order,
+      seq: nextSeq,
+      prevCounter,
+      chatId,
+      topicId: String(settings.reviews_topic_id || '').trim(),
+      chatLink: String(settings.reviews_chat_link || '').trim()
+    };
+  },
+
+  rollbackOrderReviewPost(orderId, prevCounter, claimedSeq) {
+    const nowIso = new Date().toISOString();
+    db.run(`
+      UPDATE orders SET review_seq = 0, review_posted_at = '', updated_at = ? WHERE id = ? AND review_seq = ?
+    `, [nowIso, orderId, Number(claimedSeq || 0)]);
+
+    const currentCounter = parseInt(this.getSetting('reviews_counter') || '0', 10) || 0;
+    if (currentCounter === Number(claimedSeq || 0)) {
+      db.run(`
+        INSERT INTO settings (key, value) VALUES ('reviews_counter', ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+      `, [String(Math.max(0, Number(prevCounter || 0)))]);
+    }
+    saveDb();
   },
 
   markOrderPaidByUser(id, senderComment) {

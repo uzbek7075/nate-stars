@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Unbounded:wght@400;600;700;800;900&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="src/styles/main.css?v=24">
+  <link rel="stylesheet" href="src/styles/main.css?v=25">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script>
     if (window.Telegram && window.Telegram.WebApp) {
@@ -79,6 +79,13 @@
               <line x1="12" y1="17" x2="12.01" y2="17"></line>
             </svg>
             <span>FAQ</span>
+          </button>
+
+          <button type="button" class="header-util-btn header-reviews-btn" id="headerReviewsBtn" onclick="openReviewsGroup()">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+            </svg>
+            <span>Отзывы</span>
           </button>
 
           <button type="button" class="header-util-btn header-support-btn" id="headerSupportBtn" onclick="openSupportChat()">
@@ -710,6 +717,56 @@
           </div>
 
           <div id="broadcastResultBox" class="field-help" style="margin-top:8px; display:none;"></div>
+        </div>
+
+        <!-- Reviews Feed Card -->
+        <div class="glass-card admin-settings-card" style="margin-top: 14px;" id="reviewsAdminCard">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+            <h3 class="card-title" style="margin:0;">📢 Лента заказов в группу отзывов</h3>
+            <span id="reviewsStatusBadge" class="status-badge-clean pending">Не настроено</span>
+          </div>
+          <p class="field-help" style="margin-bottom: 12px;">После каждого выполненного заказа бот сам публикует пост с нарастающим номером в вашу группу отзывов. Самый простой способ привязать — добавить бота админом в группу и написать там <code>/setreviews</code> (или <code>/setreviews 428</code>).</p>
+
+          <div class="admin-fields-row">
+            <div class="form-group">
+              <label class="form-label" for="settingReviewsEnabled">Автопостинг</label>
+              <select id="settingReviewsEnabled" class="form-control">
+                <option value="true">Включён</option>
+                <option value="false">Выключен</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="settingReviewsCounter">Уже было отзывов (счётчик)</label>
+              <input type="number" min="0" step="1" id="settingReviewsCounter" class="form-control" placeholder="428" oninput="updateReviewsCounterHint()">
+            </div>
+          </div>
+          <div class="field-help" id="reviewsCounterHint" style="margin-top:-6px; margin-bottom:10px;">Следующий выполненный заказ выйдет под номером #1</div>
+
+          <div class="admin-fields-row">
+            <div class="form-group">
+              <label class="form-label" for="settingReviewsChatId">Группа (ID или @username)</label>
+              <input type="text" id="settingReviewsChatId" class="form-control" placeholder="-100... или @revbugslllx">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="settingReviewsTopicId">ID темы (если есть топики)</label>
+              <input type="number" min="1" id="settingReviewsTopicId" class="form-control" placeholder="Пусто = общий чат">
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="settingReviewsChatLink">Ссылка на группу отзывов (для кнопок)</label>
+            <input type="text" id="settingReviewsChatLink" class="form-control" placeholder="https://t.me/revbugslllx">
+          </div>
+
+          <div style="display:flex; gap:8px; margin-top:4px;">
+            <button type="button" class="cta-secondary-btn" style="flex:1; padding:11px; font-size:0.78rem;" id="reviewsTestBtn" onclick="sendReviewsTest()">
+              <span>Тест в группу</span>
+            </button>
+            <button type="button" class="cta-primary-btn" style="flex:1.2; padding:11px; font-size:0.78rem;" onclick="saveAdminSettings()">
+              <span>Сохранить ленту</span>
+            </button>
+          </div>
+          <div id="reviewsTestResultBox" class="field-help" style="margin-top:8px; display:none;"></div>
         </div>
 
         <!-- CardXabar Auto-Confirm Card -->
@@ -1348,12 +1405,17 @@
 
         <div class="faq-support-card">
           <div>
-            <div class="faq-support-title">Остались вопросы или нужна помощь?</div>
-            <div class="faq-support-sub">Техническая поддержка Nate Stars: <code>@Bugslllx</code></div>
+            <div class="faq-support-title">Остались вопросы или нужны отзывы?</div>
+            <div class="faq-support-sub">Поддержка: <code>@Bugslllx</code> · Отзывы: <code>t.me/revbugslllx</code></div>
           </div>
-          <button type="button" class="cta-primary-btn cta-btn-blue" onclick="openSupportChat()">
-            <span>💬 Написать в поддержку (@Bugslllx)</span>
-          </button>
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            <button type="button" class="cta-primary-btn cta-btn-blue" onclick="openSupportChat()">
+              <span>💬 Написать в поддержку (@Bugslllx)</span>
+            </button>
+            <button type="button" class="cta-secondary-btn" onclick="openReviewsGroup()">
+              <span>⭐ Открыть группу отзывов</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -1363,8 +1425,8 @@
 
   <div class="toast-notification" id="toast"></div>
 
-  <script src="src/utils/api.js?v=24"></script>
-  <script src="src/utils/helpers.js?v=24"></script>
-  <script src="src/app.js?v=24"></script>
+  <script src="src/utils/api.js?v=25"></script>
+  <script src="src/utils/helpers.js?v=25"></script>
+  <script src="src/app.js?v=25"></script>
 </body>
 </html>

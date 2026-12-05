@@ -249,6 +249,99 @@ async function sendDeliveredClientMessage(order, txHash = '') {
   }
 }
 
+function normalizeTelegramChatTarget(raw) {
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  if (/^-?\d+$/.test(val)) return val;
+  const linkMatch = val.match(/(?:https?:\/\/)?t\.me\/([a-zA-Z0-9_]{4,})(?:\/\d+)?\/?$/i);
+  if (linkMatch) return '@' + linkMatch[1];
+  if (val.startsWith('@')) return val;
+  if (/^[a-zA-Z][a-zA-Z0-9_]{3,}$/.test(val)) return '@' + val;
+  return val;
+}
+
+function normalizeTelegramUrl(raw, fallback = 'https://t.me/revbugslllx') {
+  const val = String(raw || '').trim();
+  if (!val) return fallback;
+  if (val.startsWith('http://') || val.startsWith('https://')) return val;
+  if (val.startsWith('t.me/')) return 'https://' + val;
+  if (val.startsWith('@')) return 'https://t.me/' + val.slice(1);
+  if (/^[a-zA-Z0-9_+]+(\/\d+)?$/.test(val)) return 'https://t.me/' + val;
+  return fallback;
+}
+
+function maskBuyerForReviewsFeed(buyerName) {
+  const raw = String(buyerName || '').trim();
+  if (!raw) return 'Покупатель';
+  if (raw.startsWith('@')) {
+    const body = raw.slice(1);
+    const keep = body.length >= 6 ? 3 : body.length >= 3 ? 2 : 1;
+    return '@' + body.slice(0, keep) + '***';
+  }
+  const chars = [...raw];
+  const keep = chars.length >= 4 ? 2 : 1;
+  return chars.slice(0, keep).join('') + '***';
+}
+
+function buildReviewsFeedPost(order, seq, { deliveryMode = 'auto', txHash = '', isTest = false } = {}) {
+  const itemDesc = formatOrderItemDesc(order.type, order.amount);
+  const hashVal = txHash || order.tx_hash || '';
+  const deliveryText = deliveryMode === 'manual'
+    ? '✅ <b>Доставка:</b> <code>Подтверждено вручную</code>'
+    : '⚡ <b>Доставка:</b> <code>Автоматически</code>';
+  const txLine = order.type === 'ton' && hashVal
+    ? `\n🔗 <a href="https://tonviewer.com/transaction/${encodeURIComponent(hashVal)}">Проверить в Tonviewer</a>`
+    : '';
+  const header = isTest
+    ? `🧪 <b>Тест ленты отзывов · Выдача #${seq}</b>`
+    : `✅ <b>Отзыв / Выдача #${seq}</b>`;
+  const testNote = isTest
+    ? `\n\n<i>Тестовое сообщение — счётчик заказов не изменён.</i>`
+    : '';
+
+  const html =
+    `${header}\n\n` +
+    `🛍 <b>Товар:</b> <code>${escapeHtml(itemDesc)}</code>\n` +
+    `💰 <b>Сумма:</b> <code>${escapeHtml(formatUzs(order.price_uzs))}</code>\n` +
+    `👤 <b>Покупатель:</b> <code>${escapeHtml(maskBuyerForReviewsFeed(order.buyer_username))}</code>\n` +
+    `${deliveryText}${txLine}${testNote}`;
+
+  const botUsername = bot.botInfo?.username ? String(bot.botInfo.username).trim() : '';
+  const replyMarkup = botUsername
+    ? { inline_keyboard: [[{ text: '⭐ Купить в Nate Stars', url: `https://t.me/${botUsername}` }]] }
+    : undefined;
+
+  return { html, replyMarkup };
+}
+
+async function postOrderToReviewsFeed(orderId, { deliveryMode = 'auto', txHash = '' } = {}) {
+  const claim = dao.claimOrderReviewPost(orderId);
+  if (!claim) return { ok: false, skipped: true };
+
+  try {
+    const { html, replyMarkup } = buildReviewsFeedPost(claim.order, claim.seq, { deliveryMode, txHash });
+    const sendOpts = {
+      parse_mode: 'HTML',
+      disable_web_page_preview: true
+    };
+    const threadNum = parseInt(claim.topicId || '', 10);
+    if (Number.isInteger(threadNum) && threadNum > 0) {
+      sendOpts.message_thread_id = threadNum;
+    }
+    if (replyMarkup) {
+      sendOpts.reply_markup = replyMarkup;
+    }
+
+    await bot.telegram.sendMessage(claim.chatId, html, sendOpts);
+    console.log(`📢 [Reviews Feed] Отправлен пост #${claim.seq} для заказа ${orderId} -> ${claim.chatId}`);
+    return { ok: true, seq: claim.seq };
+  } catch (err) {
+    dao.rollbackOrderReviewPost(orderId, claim.prevCounter, claim.seq);
+    console.warn(`⚠️ [Reviews Feed] Ошибка отправки #${claim.seq} (${orderId}):`, err.message);
+    return { ok: false, error: err.message };
+  }
+}
+
 /**
  * Единая точка выполнения заказа (отправка через Fragment для Stars/Premium или блокчейн TON для TON).
  */
@@ -294,7 +387,9 @@ async function fulfillOrder(orderId, { confirmedBy = 'Admin', source = 'manual',
       txHash: deliveryRes.txHash || ''
     });
     dao.updateOrderStatus(orderId, 'confirmed', source);
-    await sendDeliveredClientMessage(dao.getOrder(orderId), deliveryRes.txHash || '');
+    const updatedConfirmedOrder = dao.getOrder(orderId);
+    await sendDeliveredClientMessage(updatedConfirmedOrder, deliveryRes.txHash || '');
+    postOrderToReviewsFeed(orderId, { deliveryMode: 'auto', txHash: deliveryRes.txHash || '' }).catch(() => {});
   } else {
     const waitClientMsg =
       `✅ <b>Оплата по заказу #${escapeHtml(order.id)} получена!</b>\n\n` +
@@ -378,7 +473,9 @@ async function completeOrderManually(orderId) {
     dao.updateOrderDeliveryCost(orderId, { costUzs: estCost, tonSpent: 0 });
   }
   dao.updateOrderStatus(orderId, 'confirmed', 'manual');
-  await sendDeliveredClientMessage(order);
+  const updatedManualOrder = dao.getOrder(orderId);
+  await sendDeliveredClientMessage(updatedManualOrder);
+  postOrderToReviewsFeed(orderId, { deliveryMode: 'manual', txHash: updatedManualOrder?.tx_hash || '' }).catch(() => {});
   return { ok: true, order: dao.getOrder(orderId) };
 }
 
@@ -836,7 +933,8 @@ app.get('/api/catalog', (req, res) => {
     paynetFeePct: Number(settings.paynet_fee_pct ?? 3),
     paynetTtlMinutes: Number(settings.paynet_ttl_minutes ?? 10),
     paynetMinCashUzs: Number(settings.paynet_min_cash_uzs ?? 5000),
-    paynetTarget: (settings.paynet_target || settings.card_number || '5614681816265841').trim()
+    paynetTarget: (settings.paynet_target || settings.card_number || '5614681816265841').trim(),
+    reviewsChatLink: normalizeTelegramUrl(settings.reviews_chat_link, 'https://t.me/revbugslllx')
   });
 });
 
@@ -1005,7 +1103,12 @@ app.post('/api/admin/update-settings', auth, requireAdmin, async (req, res) => {
     paynetTtlMinutes,
     paynetMinCashUzs,
     paynetTarget,
-    paynetCards
+    paynetCards,
+    reviewsEnabled,
+    reviewsChatId,
+    reviewsTopicId,
+    reviewsChatLink,
+    reviewsCounter
   } = req.body;
 
   if (starPriceUzs) dao.setSetting('star_price_uzs', String(starPriceUzs));
@@ -1040,6 +1143,30 @@ app.post('/api/admin/update-settings', auth, requireAdmin, async (req, res) => {
   if (paynetTarget !== undefined) dao.setSetting('paynet_target', String(paynetTarget).trim());
   if (paynetCards !== undefined) dao.setSetting('paynet_cards', String(paynetCards).trim());
 
+  // Настройки ленты отзывов
+  if (reviewsEnabled !== undefined) dao.setSetting('reviews_enabled', String(reviewsEnabled));
+  if (reviewsChatId !== undefined) {
+    const normalizedTarget = normalizeTelegramChatTarget(reviewsChatId);
+    dao.setSetting('reviews_chat_id', normalizedTarget);
+    if ((reviewsChatLink === undefined || String(reviewsChatLink).trim() === '') && normalizedTarget.startsWith('@')) {
+      dao.setSetting('reviews_chat_link', 'https://t.me/' + normalizedTarget.slice(1));
+    }
+  }
+  if (reviewsTopicId !== undefined) {
+    const cleanTopic = String(reviewsTopicId).replace(/[^\d]/g, '').trim();
+    dao.setSetting('reviews_topic_id', cleanTopic);
+  }
+  if (reviewsChatLink !== undefined) {
+    const linkVal = String(reviewsChatLink).trim();
+    dao.setSetting('reviews_chat_link', linkVal ? normalizeTelegramUrl(linkVal) : 'https://t.me/revbugslllx');
+  }
+  if (reviewsCounter !== undefined && reviewsCounter !== '') {
+    const parsedCnt = parseInt(String(reviewsCounter).replace(/\s+/g, ''), 10);
+    if (!isNaN(parsedCnt) && parsedCnt >= 0) {
+      dao.setSetting('reviews_counter', String(parsedCnt));
+    }
+  }
+
   // Настройки Fragment
   if (fragmentEnabled !== undefined) dao.setSetting('fragment_enabled', String(fragmentEnabled));
   if (fragmentPhone !== undefined) dao.setSetting('fragment_phone', String(fragmentPhone));
@@ -1071,6 +1198,55 @@ app.post('/api/admin/update-settings', auth, requireAdmin, async (req, res) => {
     fragmentConfig: FragmentService.getConfig(),
     cardXabarStatus: CardXabarService.getStatus()
   });
+});
+
+// Админ-панель: тестовая отправка в группу отзывов (не увеличивает счётчик)
+app.post('/api/admin/reviews/test', auth, requireAdmin, async (req, res) => {
+  try {
+    const settings = dao.getAllSettings();
+    const rawChatId = req.body?.chatId !== undefined ? req.body.chatId : settings.reviews_chat_id;
+    const chatId = normalizeTelegramChatTarget(rawChatId);
+    if (!chatId) {
+      return res.status(400).json({ error: 'Укажите ID группы / @username или выполните /setreviews в нужной группе' });
+    }
+    if (/t\.me\/\+/i.test(chatId)) {
+      return res.status(400).json({ error: 'По приватной инвайт-ссылке бот не найдёт чат — добавьте бота в группу и введите там /setreviews или укажите ID (-100...)' });
+    }
+
+    const rawTopic = req.body?.topicId !== undefined ? req.body.topicId : settings.reviews_topic_id;
+    const threadNum = parseInt(String(rawTopic || '').replace(/[^\d]/g, ''), 10);
+    const rawCounter = req.body?.counter !== undefined && req.body.counter !== ''
+      ? parseInt(String(req.body.counter), 10)
+      : parseInt(settings.reviews_counter || '0', 10);
+    const nextSeq = Math.max(0, isNaN(rawCounter) ? 0 : rawCounter) + 1;
+
+    const sampleOrder = {
+      type: 'stars',
+      amount: 100,
+      price_uzs: Number(settings.star_price_uzs || 210) * 100,
+      buyer_username: req.telegramUser?.username ? '@' + req.telegramUser.username : (req.telegramUser?.first_name || 'Покупатель')
+    };
+    const { html, replyMarkup } = buildReviewsFeedPost(sampleOrder, nextSeq, { deliveryMode: 'auto', isTest: true });
+    const sendOpts = {
+      parse_mode: 'HTML',
+      disable_web_page_preview: true
+    };
+    if (Number.isInteger(threadNum) && threadNum > 0) {
+      sendOpts.message_thread_id = threadNum;
+    }
+    if (replyMarkup) {
+      sendOpts.reply_markup = replyMarkup;
+    }
+
+    await bot.telegram.sendMessage(chatId, html, sendOpts);
+    res.json({ success: true, chatId, nextSeq });
+  } catch (err) {
+    const msg = String(err.message || err);
+    const hint = /chat not found|kicked|rights|administrator|restricted/i.test(msg)
+      ? 'Бот не найден в группе или у него нет прав на отправку сообщений. Добавьте бота в группу и дайте права писать (или отправьте там /setreviews).'
+      : msg;
+    res.status(400).json({ error: hint });
+  }
 });
 
 // ===== API авторизации слушателя CardXabar (Admin) =====
@@ -1836,14 +2012,62 @@ bot.start(async (ctx) => {
     `• Автоматическое подтверждение и выдача 24/7\n\n` +
     `Нажмите кнопку ниже, чтобы открыть магазин:`;
 
+  const reviewsUrl = normalizeTelegramUrl(dao.getSetting('reviews_chat_link'), 'https://t.me/revbugslllx');
   await ctx.reply(welcomeText, {
     parse_mode: 'HTML',
     reply_markup: {
       inline_keyboard: [
-        [{ text: 'Открыть Nate Stars', web_app: { url: urlToUse } }]
+        [{ text: '🛍 Открыть Nate Stars', web_app: { url: urlToUse } }],
+        [
+          { text: '💬 Отзывы', url: reviewsUrl },
+          { text: '🛟 Поддержка', url: 'https://t.me/Bugslllx' }
+        ]
       ]
     }
   });
+});
+
+// Команда /setreviews — Привязка группы для авто-ленты отзывов (необяз. стартовый номер: /setreviews 428)
+bot.command('setreviews', async (ctx) => {
+  const userId = ctx.from.id;
+  const chatType = ctx.chat.type;
+
+  if (!isAdmin(userId)) {
+    return ctx.reply('Команда доступна только администратору.');
+  }
+
+  if (chatType !== 'group' && chatType !== 'supergroup') {
+    return ctx.reply('Эту команду нужно отправить внутри группы, куда бот должен публиковать ленту заказов/отзывов.');
+  }
+
+  const groupId = String(ctx.chat.id);
+  const threadId = ctx.message?.is_topic_message && ctx.message?.message_thread_id
+    ? String(ctx.message.message_thread_id)
+    : '';
+  dao.setSetting('reviews_chat_id', groupId);
+  dao.setSetting('reviews_topic_id', threadId);
+  dao.setSetting('reviews_enabled', 'true');
+
+  if (ctx.chat?.username) {
+    dao.setSetting('reviews_chat_link', `https://t.me/${ctx.chat.username}`);
+  }
+
+  const argMatch = String(ctx.message?.text || '').match(/^\/\S+\s+(\d+)/);
+  if (argMatch) {
+    const startNum = Math.max(0, parseInt(argMatch[1], 10) || 0);
+    dao.setSetting('reviews_counter', String(startNum));
+  }
+
+  const currentCounter = Math.max(0, parseInt(dao.getSetting('reviews_counter') || '0', 10) || 0);
+  const topicNote = threadId ? `\nID темы: <code>${escapeHtml(threadId)}</code>` : '';
+
+  await ctx.reply(
+    `✅ <b>Группа отзывов привязана к Nate Stars!</b>\n\n` +
+    `ID группы: <code>${escapeHtml(groupId)}</code>${topicNote}\n` +
+    `Текущий счётчик: <b>#${currentCounter}</b> (следующий заказ будет <b>#${currentCounter + 1}</b>)\n\n` +
+    `Менять номер или выключать ленту можно в админке Mini App или командой <code>/setreviews 428</code>.`,
+    { parse_mode: 'HTML' }
+  );
 });
 
 // Команда /setgroup — Привязка группы для получения заказов

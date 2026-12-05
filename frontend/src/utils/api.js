@@ -199,6 +199,13 @@ const API = (() => {
       });
     },
 
+    testReviewsFeed(payload = {}) {
+      return request('/api/admin/reviews/test', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+    },
+
     payOrderWithBalance(orderData) {
       return request('/api/orders/pay-with-balance', {
         method: 'POST',
