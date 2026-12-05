@@ -935,6 +935,38 @@ function closeCheckout() {
   pendingOrder = null;
 }
 
+function openSupportChat() {
+  Helpers.haptic('light');
+  const url = 'https://t.me/Bugslllx';
+  if (tg && typeof tg.openTelegramLink === 'function') {
+    tg.openTelegramLink(url);
+  } else {
+    window.open(url, '_blank', 'noopener');
+  }
+}
+
+function openFaqModal() {
+  Helpers.haptic('light');
+  const modal = document.getElementById('faqModal');
+  if (modal) modal.classList.add('show');
+}
+
+function closeFaqModal() {
+  const modal = document.getElementById('faqModal');
+  if (modal) modal.classList.remove('show');
+}
+
+function toggleFaqItem(btn) {
+  Helpers.haptic('light');
+  const item = btn?.closest('.faq-item');
+  if (!item) return;
+  const isOpen = item.classList.contains('open');
+  document.querySelectorAll('#faqModal .faq-item.open').forEach(el => el.classList.remove('open'));
+  if (!isOpen) {
+    item.classList.add('open');
+  }
+}
+
 function copyCardNumber() {
   const cleanCard = catalog.cardNumber.replace(/\s+/g, '');
   Helpers.copyText(cleanCard, 'Номер карты скопирован');

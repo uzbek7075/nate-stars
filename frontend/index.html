@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Unbounded:wght@400;600;700;800;900&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="src/styles/main.css?v=23">
+  <link rel="stylesheet" href="src/styles/main.css?v=24">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script>
     if (window.Telegram && window.Telegram.WebApp) {
@@ -52,12 +52,6 @@
         </div>
 
         <div class="header-right">
-          <button type="button" class="balance-chip" id="headerBalanceChip" onclick="openPaynetModal()">
-            <span class="balance-chip-icon">💵</span>
-            <span id="headerBalanceText">0 сум</span>
-            <span class="balance-chip-plus">+</span>
-          </button>
-
           <div class="profile-chip" id="profileChip">
             <div class="profile-avatar" id="userAvatar">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -67,6 +61,33 @@
             </div>
             <span class="profile-name" id="userName">Клиент</span>
           </div>
+        </div>
+      </div>
+
+      <div class="header-quick-bar">
+        <button type="button" class="balance-chip" id="headerBalanceChip" onclick="openPaynetModal()">
+          <span class="balance-chip-icon">💵</span>
+          <span id="headerBalanceText">0 сум</span>
+          <span class="balance-chip-plus">+</span>
+        </button>
+
+        <div class="header-quick-actions">
+          <button type="button" class="header-util-btn" id="headerFaqBtn" onclick="openFaqModal()">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+              <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+            <span>FAQ</span>
+          </button>
+
+          <button type="button" class="header-util-btn header-support-btn" id="headerSupportBtn" onclick="openSupportChat()">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 18v-6a9 9 0 0 1 18 0v6"></path>
+              <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path>
+            </svg>
+            <span>Поддержка</span>
+          </button>
         </div>
       </div>
     </header>
@@ -1220,13 +1241,130 @@
       </div>
     </div>
 
+    <!-- Bottom Sheet Modal: FAQ -->
+    <div class="sheet-backdrop" id="faqModal" onclick="if (event.target === this) closeFaqModal()">
+      <div class="sheet-surface">
+        <div class="sheet-drag-handle"></div>
+
+        <div class="sheet-header">
+          <h3 class="sheet-title">Частые вопросы (FAQ)</h3>
+          <button class="sheet-close-btn" onclick="closeFaqModal()" aria-label="Закрыть">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+
+        <div class="faq-list">
+          <div class="faq-item open">
+            <button type="button" class="faq-item-head" onclick="toggleFaqItem(this)">
+              <span>1. Как быстро приходят Stars, Premium и TON?</span>
+              <svg class="faq-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+            <div class="faq-item-body">
+              Выберите нужный товар, укажите получателя и переведите <b>ровную сумму</b> на карту Uzcard / Humo. Бот автоматически видит зачисление и сам отправляет заказ: <b>TON</b> приходит за 5–10 секунд в блокчейне, <b>Stars и Premium</b> — сразу через Fragment.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-item-head" onclick="toggleFaqItem(this)">
+              <span>2. Зачем в сумме «копейки» (например, 21 043 сум)?</span>
+              <svg class="faq-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+            <div class="faq-item-body">
+              Это уникальный код именно вашего заказа. По точной сумме с точностью до 1 сума система автоматически понимает, что деньги пришли от вас — не нужно слать чек и ждать админа. <b>Важно переводить сумму ровно до последнего сума.</b>
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-item-head" onclick="toggleFaqItem(this)">
+              <span>3. Что если перевёл без «копеек» или ошибся в сумме?</span>
+              <svg class="faq-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+            <div class="faq-item-body">
+              Деньги не пропадут: нажмите «Я оплатил», напишите в комментарии последние 4 цифры своей карты и свяжитесь с поддержкой <button type="button" class="faq-inline-link" onclick="openSupportChat()">@Bugslllx</button> (укажите номер заказа <code>#NS-...</code> и скриншот чека) — проверим перевод и выдадим заказ или зачислим на баланс.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-item-head" onclick="toggleFaqItem(this)">
+              <span>4. Как пополнить баланс наличными через Paynet?</span>
+              <svg class="faq-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+            <div class="faq-item-body">
+              Нажмите на зелёную кнопку баланса сверху и выберите сумму внесения наличными (от 5 000 сум, кратно 1 000 сум).<br>
+              • После выдачи реквизитов сразу запускается <b>таймер 10 минут</b> — внесите наличные до его окончания.<br>
+              • Терминал Paynet удерживает комиссию <b>3%</b>, на баланс зачисляется чистая сумма за вычетом 3%.<br>
+              • Средства на балансе не сгорают — можно оплачивать покупки в 1 клик или частично доплачивать картой.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-item-head" onclick="toggleFaqItem(this)">
+              <span>5. Можно ли подарить другу? Почему не ищет @username?</span>
+              <svg class="faq-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+            <div class="faq-item-body">
+              Да, достаточно ввести <code>@username</code> любого личного профиля Telegram (от 4 символов). На ботов, каналы и группы Stars и Premium не отправляются.<br>
+              Если профиль не найден, убедитесь, что у получателя в настройках Telegram задан username. При жёлтом предупреждении «Проверьте» заказ всё равно можно оформить, главное — проверьте буквы.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-item-head" onclick="toggleFaqItem(this)">
+              <span>6. Как покупать TON и когда нужен Memo / Tag?</span>
+              <svg class="faq-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+            <div class="faq-item-body">
+              Укажите ваш личный TON-адрес (<code>UQ...</code> или <code>EQ...</code> из Tonkeeper, MyTonWallet или Telegram <code>@wallet</code>), сумма от <code>0.2</code> до <code>50 TON</code>. Для обычного кошелька Memo не нужен, а при отправке напрямую на биржу (Bybit, OKX и др.) обязательно укажите Memo/Tag, если его требует биржа.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-item-head" onclick="toggleFaqItem(this)">
+              <span>7. Оплатил, но заказ «Проверяется» или «Оплачен · Выдаётся»</span>
+              <svg class="faq-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+            <div class="faq-item-body">
+              Статус «Оплачен · Выдаётся» значит, что платёж уже получен и доставка выполняется (подождите 1–2 минуты во вкладке <b>«Заказы»</b>). Если прошло больше 5 минут или перевод завис — напишите в поддержку <button type="button" class="faq-inline-link" onclick="openSupportChat()">@Bugslllx</button> с номером заказа и чеком.
+            </div>
+          </div>
+        </div>
+
+        <div class="faq-support-card">
+          <div>
+            <div class="faq-support-title">Остались вопросы или нужна помощь?</div>
+            <div class="faq-support-sub">Техническая поддержка Nate Stars: <code>@Bugslllx</code></div>
+          </div>
+          <button type="button" class="cta-primary-btn cta-btn-blue" onclick="openSupportChat()">
+            <span>💬 Написать в поддержку (@Bugslllx)</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
     <div class="footer-safe-spacer"></div>
   </div>
 
   <div class="toast-notification" id="toast"></div>
 
-  <script src="src/utils/api.js?v=23"></script>
-  <script src="src/utils/helpers.js?v=23"></script>
-  <script src="src/app.js?v=23"></script>
+  <script src="src/utils/api.js?v=24"></script>
+  <script src="src/utils/helpers.js?v=24"></script>
+  <script src="src/app.js?v=24"></script>
 </body>
 </html>
