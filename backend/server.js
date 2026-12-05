@@ -283,12 +283,33 @@ function maskBuyerForReviewsFeed(buyerName) {
   return chars.slice(0, keep).join('') + '***';
 }
 
-function buildReviewsFeedPost(order, seq, { deliveryMode = 'auto', txHash = '', isTest = false } = {}) {
+function parseOrderTimestampMs(dateStr) {
+  if (!dateStr) return NaN;
+  const str = String(dateStr).trim();
+  if (!str) return NaN;
+  const iso = str.includes('T') ? str : str.replace(' ', 'T') + 'Z';
+  return Date.parse(iso);
+}
+
+function formatDeliveryDuration(ms) {
+  const totalSec = Math.max(1, Math.round(Number(ms || 0) / 1000));
+  if (totalSec < 60) {
+    return `${totalSec} сек`;
+  }
+  const hours = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  if (hours > 0) {
+    return mins > 0 ? `${hours} ч ${mins} мин` : `${hours} ч`;
+  }
+  return secs > 0 ? `${mins} мин ${secs} сек` : `${mins} мин`;
+}
+
+function buildReviewsFeedPost(order, seq, { deliveryMode = 'auto', deliveryDurationText = '', txHash = '', isTest = false } = {}) {
   const itemDesc = formatOrderItemDesc(order.type, order.amount);
   const hashVal = txHash || order.tx_hash || '';
-  const deliveryText = deliveryMode === 'manual'
-    ? '✅ <b>Доставка:</b> <code>Подтверждено вручную</code>'
-    : '⚡ <b>Доставка:</b> <code>Автоматически</code>';
+  const durationLabel = deliveryDurationText || '5 сек';
+  const deliveryText = `⚡ <b>Время доставки:</b> <code>${escapeHtml(durationLabel)}</code>`;
   const txLine = order.type === 'ton' && hashVal
     ? `\n🔗 <a href="https://tonviewer.com/transaction/${encodeURIComponent(hashVal)}">Проверить в Tonviewer</a>`
     : '';
@@ -314,12 +335,16 @@ function buildReviewsFeedPost(order, seq, { deliveryMode = 'auto', txHash = '', 
   return { html, replyMarkup };
 }
 
-async function postOrderToReviewsFeed(orderId, { deliveryMode = 'auto', txHash = '' } = {}) {
+async function postOrderToReviewsFeed(orderId, { deliveryMode = 'auto', deliveryDurationText = '', txHash = '' } = {}) {
   const claim = dao.claimOrderReviewPost(orderId);
   if (!claim) return { ok: false, skipped: true };
 
   try {
-    const { html, replyMarkup } = buildReviewsFeedPost(claim.order, claim.seq, { deliveryMode, txHash });
+    const { html, replyMarkup } = buildReviewsFeedPost(claim.order, claim.seq, {
+      deliveryMode,
+      deliveryDurationText,
+      txHash
+    });
     const sendOpts = {
       parse_mode: 'HTML',
       disable_web_page_preview: true
@@ -363,6 +388,11 @@ async function fulfillOrder(orderId, { confirmedBy = 'Admin', source = 'manual',
     }
   }
 
+  // Запоминаем момент старта выдачи (если заказ уже был paid_processing — считаем от времени оплаты)
+  const wasPaidProcessing = order.status === 'paid_processing';
+  const paidStartMs = wasPaidProcessing ? parseOrderTimestampMs(order.updated_at || order.created_at) : NaN;
+  const deliveryStartMs = (!isNaN(paidStartMs) && paidStartMs > 0) ? paidStartMs : Date.now();
+
   // Сразу фиксируем статус 'paid_processing' (оплата получена), чтобы исключить гонку и потерю заказа
   dao.updateOrderStatus(orderId, 'paid_processing', source);
 
@@ -388,8 +418,13 @@ async function fulfillOrder(orderId, { confirmedBy = 'Admin', source = 'manual',
     });
     dao.updateOrderStatus(orderId, 'confirmed', source);
     const updatedConfirmedOrder = dao.getOrder(orderId);
+    const deliveryDurationText = formatDeliveryDuration(Date.now() - deliveryStartMs);
     await sendDeliveredClientMessage(updatedConfirmedOrder, deliveryRes.txHash || '');
-    postOrderToReviewsFeed(orderId, { deliveryMode: 'auto', txHash: deliveryRes.txHash || '' }).catch(() => {});
+    postOrderToReviewsFeed(orderId, {
+      deliveryMode: 'auto',
+      deliveryDurationText,
+      txHash: deliveryRes.txHash || ''
+    }).catch(() => {});
   } else {
     const waitClientMsg =
       `✅ <b>Оплата по заказу #${escapeHtml(order.id)} получена!</b>\n\n` +
@@ -472,10 +507,17 @@ async function completeOrderManually(orderId) {
     const estCost = calculateCostUzs(order.type, order.amount, dao.getAllSettings());
     dao.updateOrderDeliveryCost(orderId, { costUzs: estCost, tonSpent: 0 });
   }
+  const refMs = parseOrderTimestampMs(order.updated_at || order.created_at);
+  const manualDurationMs = !isNaN(refMs) ? Math.max(1000, Date.now() - refMs) : 15000;
+  const deliveryDurationText = formatDeliveryDuration(manualDurationMs);
   dao.updateOrderStatus(orderId, 'confirmed', 'manual');
   const updatedManualOrder = dao.getOrder(orderId);
   await sendDeliveredClientMessage(updatedManualOrder);
-  postOrderToReviewsFeed(orderId, { deliveryMode: 'manual', txHash: updatedManualOrder?.tx_hash || '' }).catch(() => {});
+  postOrderToReviewsFeed(orderId, {
+    deliveryMode: 'manual',
+    deliveryDurationText,
+    txHash: updatedManualOrder?.tx_hash || ''
+  }).catch(() => {});
   return { ok: true, order: dao.getOrder(orderId) };
 }
 
@@ -1226,7 +1268,11 @@ app.post('/api/admin/reviews/test', auth, requireAdmin, async (req, res) => {
       price_uzs: Number(settings.star_price_uzs || 210) * 100,
       buyer_username: req.telegramUser?.username ? '@' + req.telegramUser.username : (req.telegramUser?.first_name || 'Покупатель')
     };
-    const { html, replyMarkup } = buildReviewsFeedPost(sampleOrder, nextSeq, { deliveryMode: 'auto', isTest: true });
+    const { html, replyMarkup } = buildReviewsFeedPost(sampleOrder, nextSeq, {
+      deliveryMode: 'auto',
+      deliveryDurationText: '5 сек',
+      isTest: true
+    });
     const sendOpts = {
       parse_mode: 'HTML',
       disable_web_page_preview: true
